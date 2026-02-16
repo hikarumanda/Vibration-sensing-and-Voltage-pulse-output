@@ -1,0 +1,105 @@
+const int inputPin = A0;   
+const int outputPin = 9;   
+
+// 実測値から逆算 オーバーヘッド補正
+const int OH = 4; 
+
+// --- 検知設定 ---
+const int threshold = 558; 
+const int hysteresis = 50;
+const int targetPulseCount = 3;
+
+int pulseCount = 0;         
+bool isAboveThreshold = false; 
+unsigned long startTime = 0;   
+
+// 出力制御：38kHz 精密タイミング
+
+void outputIdle() {
+  noTone(outputPin);
+  digitalWrite(outputPin, LOW); 
+}
+
+void precisionWait(unsigned long targetUs) {
+  unsigned long start = micros();
+  if (targetUs > OH) targetUs -= OH; 
+  while (micros() - start < targetUs);
+}
+
+void mark(unsigned long us) {
+  tone(outputPin, 38000); 
+  precisionWait(us);  
+}
+
+void space(unsigned long us) {
+  outputIdle();            
+  precisionWait(us);  
+}
+
+// パターンA (Short): バースト 414μs  待機 460μs
+void sendPatternA(int repeat) {
+  for (int i = 0; i < repeat; i++) {
+    mark(372);  // 実測 414μs 狙い
+    space(436); // 実測 460μs 狙い
+  }
+}
+
+// パターンB (Long): バースト 414μs  待機 1250μs
+void sendPatternB(int repeat) {
+  for (int i = 0; i < repeat; i++) {
+    mark(372);   // 実測 414μs 狙い
+    space(1230); // 実測 1250μs 狙い
+  }
+}
+
+// 実行
+void sendFullSequence() {
+  // --- リーダー部 ---
+  mark(3320);  // 実測 3.36ms 
+  space(1650); // 実測 1.63ms 
+
+  sendPatternB(1); sendPatternA(11);
+  sendPatternB(1); sendPatternA(1);
+  sendPatternB(1); sendPatternB(1);
+  sendPatternA(2); sendPatternB(1);
+  sendPatternB(1); sendPatternA(8);
+  sendPatternB(1); sendPatternB(1);
+  sendPatternA(2); sendPatternB(1);
+  sendPatternA(2); sendPatternB(1);
+  sendPatternA(4);
+  
+  mark(372); 
+  outputIdle();
+}
+
+// ==================================================
+
+void setup() {
+  analogReference(INTERNAL);
+  pinMode(outputPin, OUTPUT);
+  outputIdle();
+  startTime = millis();
+}
+
+void loop() {
+  int val = analogRead(inputPin);
+
+  if (val > threshold && !isAboveThreshold) {
+    pulseCount++;
+    isAboveThreshold = true;
+  } else if (val < (threshold - hysteresis)) {
+    isAboveThreshold = false;
+  }
+
+  if (millis() - startTime >= 1000) {
+    pulseCount = 0;
+    startTime = millis();
+  }
+
+  if (pulseCount >= targetPulseCount) {
+    sendFullSequence();
+    pulseCount = 0;
+    startTime = millis();
+    delay(200); //連続で実行されないように遅延
+  }
+}
